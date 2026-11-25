@@ -56,21 +56,24 @@
 100명의 가상 유저가 메인 홈을 동시 요청하여 캐시가 MISS되자, 100개 이상의 스레드가 DB 커넥션을 얻기 위해 대기하다가 30초 타임아웃으로 전원 에러 발생.
 ```log
 # HikariCP 커넥션 10개 100% 점유 및 대기 스레드 125개 초과 (최대 191개 대기)
-2026-10-28T14:26:14.855Z ERROR 1 --- [o-8080-exec-481] o.h.engine.jdbc.spi.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=125)
-2026-10-28T14:26:14.858Z ERROR 1 --- [o-8080-exec-482] o.h.engine.jdbc.spi.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=124)
-2026-10-28T14:26:14.867Z ERROR 1 --- [o-8080-exec-483] o.h.engine.jdbc.spi.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=123)
-2026-10-28T14:26:14.876Z ERROR 1 --- [o-8080-exec-485] o.h.engine.jdbc.spi.SqlExceptionHelper : HikariPool-1 - Connection is not available, request timed out after 30002ms (total=10, active=10, idle=0, waiting=121)
+: HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=125)
+: HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=124)
+: HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=123)
+: HikariPool-1 - Connection is not available, request timed out after 30000ms (total=10, active=10, idle=0, waiting=122)
+: HikariPool-1 - Connection is not available, request timed out after 30002ms (total=10, active=10, idle=0, waiting=121)
+。。。
 ```
 
 #### ② [2단계 Redisson 락] 15초 만료 주기마다 정확히 1개 스레드만 DB 조회
 다중 인스턴스를 고려하여 Redisson 분산 락을 적용한 결과, 15초 만료 주기마다 수많은 스레드 중 오직 1개의 스레드만 DB를 조회(`concurrent=1`)하고 나머지는 대기하여 커넥션 풀 고갈 방어.
 ```log
 # 약 15초 간격으로 정확히 1개 스레드만 DB 접근 (concurrent=1)
-2026-10-29T13:30:58.629Z  WARN 1 --- [io-8080-exec-98] c.l.l.main.service.MainPageService : [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=1882ms
-2026-10-29T13:31:14.103Z  WARN 1 --- [io-8080-exec-37] c.l.l.main.service.MainPageService : [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=257ms
-2026-10-29T13:31:29.406Z  WARN 1 --- [o-8080-exec-106] c.l.l.main.service.MainPageService : [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=212ms
-2026-10-29T13:31:44.641Z  WARN 1 --- [io-8080-exec-19] c.l.l.main.service.MainPageService : [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=155ms
-2026-10-29T13:32:00.879Z  WARN 1 --- [io-8080-exec-57] c.l.l.main.service.MainPageService : [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=174ms
+: [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=257ms | thread=http-nio-8080-exec-37
+: [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=212ms | thread=http-nio-8080-exec-106
+: [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=155ms | thread=http-nio-8080-exec-19
+: [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=161ms | thread=http-nio-8080-exec-105
+: [CACHE MISS:mainHome][redisson-lock] categoryId=null | concurrent=1 | dbTime=220ms | thread=http-nio-8080-exec-133
+。。。
 ```
 
 #### ③ [3단계 스케줄러 선갱신 최종] 사용자 요청 시 상시 Cache HIT (Cache Miss 0건)

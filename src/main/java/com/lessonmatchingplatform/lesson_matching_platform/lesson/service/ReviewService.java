@@ -114,21 +114,22 @@ public class ReviewService {
                         MatchingStatus.ACCEPTED
                 ).orElseThrow(() -> new EntityNotFoundException("해당 강사에 대해 리뷰를 작성할 수 있는 승인된 매칭이 없습니다."));
 
-        // 1. 단일 원자적 SQL UPDATE로 평점 및 리뷰 수 갱신 (락 대기/엔티티 dirty checking 생략)
+        // 1. 리뷰 엔티티 저장
+        LessonReview lessonReview = LessonReview.of(matching, request.content(), request.rating(), request.isAnonymous());
+        ReviewResponse response = ReviewResponse.from(reviewRepository.save(lessonReview));
+
+        // 2. ES 도큐먼트(totalScore) 동기화 이벤트 (@TransactionalEventListener AFTER_COMMIT)
+        tutorSyncEventPublisher.publishSaveEvent(tutorId);
+
+        // 3. 캐시 무효화 이벤트 (@TransactionalEventListener AFTER_COMMIT)
+        eventPublisher.publishEvent(ReviewCacheEvictEvent.of(tutorId));
+
+        // 4. 단일 원자적 SQL UPDATE로 평점 및 리뷰 수 갱신
+        // [락 보유 구간 최소화]: 행 락(Row X-Lock) 점유 구간을 [UPDATE 실행 -> 즉시 트랜잭션 커밋]으로 단축하기 위해 트랜잭션 최후반에 배치
         int updated = tutorsRepository.updateRatingAtomically(tutorId, request.rating());
         if (updated == 0) {
             throw new EntityNotFoundException("강사를 찾을 수 없습니다.");
         }
-
-        // 2. 리뷰 엔티티 저장
-        LessonReview lessonReview = LessonReview.of(matching, request.content(), request.rating(), request.isAnonymous());
-        ReviewResponse response = ReviewResponse.from(reviewRepository.save(lessonReview));
-
-        // ES 도큐먼트(totalScore) 동기화
-        tutorSyncEventPublisher.publishSaveEvent(tutorId);
-
-        // 캐시 무효화 이벤트 발행
-        eventPublisher.publishEvent(ReviewCacheEvictEvent.of(tutorId));
 
         return response;
     }
